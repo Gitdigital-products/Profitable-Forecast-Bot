@@ -1,0 +1,12 @@
+---
+
+## `config.example.yml`
+```yaml
+coin_id: bitcoin            # CoinGecko coin id (e.g., bitcoin, ethereum)
+vs_currency: usd
+hashrate_hs: 1e11           # 100 GH/s example -> use actual hashrate in H/s
+power_watts: 3000           # watts
+electricity_usd_per_kwh: 0.12
+block_reward: 6.25          # coin block reward (e.g. BTC 6.25 after halving)
+difficulty: null            # if null, we'll fetch network difficulty when possible
+history_days: 180
