@@ -1,0 +1,4 @@
+## Run as API
+Start locally:
+```bash
+uvicorn src.api:app --reload
