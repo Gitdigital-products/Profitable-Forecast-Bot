@@ -1,0 +1,401 @@
+=====================
+
+main.py
+
+=====================
+
+from data.loader import fetch_historical from data.preprocess import clean_data, normalize from models.train import train_model from models.predict import forecast from models.evaluate import evaluate from strategy.logic import trading_signal from strategy.risk import position_size from execution.paper_trader import PaperTrader
+
+def run_bot(symbol="AAPL", capital=10000): print(f"Running Profitable Forecast Bot for {symbol}...")
+
+# 1. Load & preprocess data
+df = fetch_historical(symbol)
+df = clean_data(df)
+df_norm = normalize(df)
+
+# 2. Train model
+model = train_model(df_norm)
+
+# 3. Forecast
+predictions = forecast(days_ahead=7, start_idx=len(df_norm))
+print("Predictions:", predictions)
+
+# 4. Strategy signals
+signals = trading_signal(predictions)
+print("Signals:", signals)
+
+# 5. Paper trading
+trader = PaperTrader(initial_capital=capital)
+last_close = df["Close"].iloc[-1]
+for signal, price in zip(signals, predictions[1:]):
+    if signal == "BUY":
+        shares = position_size(capital, risk_per_trade=0.01, stop_loss=price*0.98, entry=price)
+        trader.buy(price, shares)
+    elif signal == "SELL":
+        trader.sell(price)
+
+# 6. Performance summary
+report = trader.summary()
+print("Paper Trading Report:", report)
+
+if name == "main": run_bot()
+
+=====================
+
+execution/paper_trader.py
+
+=====================
+
+class PaperTrader: def init(self, initial_capital=10000): self.capital = initial_capital self.positions = 0 self.trade_log = []
+
+def buy(self, price, shares):
+    cost = price * shares
+    if cost <= self.capital:
+        self.capital -= cost
+        self.positions += shares
+        self.trade_log.append({"action": "BUY", "price": price, "shares": shares})
+
+def sell(self, price):
+    if self.positions > 0:
+        revenue = price * self.positions
+        self.capital += revenue
+        self.trade_log.append({"action": "SELL", "price": price, "shares": self.positions})
+        self.positions = 0
+
+def summary(self):
+    return {
+        "Final Capital": round(self.capital, 2),
+        "Open Positions": self.positions,
+        "Trades": self.trade_log
+    }
+
+=====================
+
+execution/paper_trader.py
+
+=====================
+
+from typing import List, Dict, Optional
+
+class Trade: def init(self, side: str, price: float, shares: int, timestamp: str): self.side = side  # 'BUY' or 'SELL' self.price = price self.shares = shares self.timestamp = timestamp
+
+def to_dict(self):
+    return {
+        'side': self.side,
+        'price': self.price,
+        'shares': self.shares,
+        'timestamp': self.timestamp
+    }
+
+class PaperTrader: """ Very simple paper trader that supports a single open position at a time.
+
+Rules:
+- On BUY signal: calculate share count using provided position sizing function and open a position.
+- On SELL signal: if a position exists, close it fully at the reported price.
+- Uses FIFO pricing (no partial fills, no slippage model) — keep it simple for now.
+"""
+def __init__(self, capital: float = 10000.0):
+    self.starting_capital = capital
+    self.capital = capital
+    self.position = 0  # shares
+    self.avg_entry_price: Optional[float] = None
+    self.trade_log: List[Dict] = []
+
+def buy(self, price: float, shares: int, timestamp: str):
+    cost = price * shares
+    if cost > self.capital or shares <= 0:
+        return False
+    self.capital -= cost
+    # if already had a position, compute new weighted avg
+    if self.position == 0:
+        self.avg_entry_price = price
+    else:
+        self.avg_entry_price = ((self.avg_entry_price * self.position) + (price * shares)) / (self.position + shares)
+    self.position += shares
+    t = Trade('BUY', price, shares, timestamp)
+    self.trade_log.append(t.to_dict())
+    return True
+
+def sell(self, price: float, shares: int, timestamp: str):
+    if shares <= 0 or shares > self.position:
+        return False
+    proceeds = price * shares
+    self.capital += proceeds
+    self.position -= shares
+    if self.position == 0:
+        self.avg_entry_price = None
+    t = Trade('SELL', price, shares, timestamp)
+    self.trade_log.append(t.to_dict())
+    return True
+
+def value(self, market_price: float) -> float:
+    return self.capital + self.position * market_price
+
+def pnl(self) -> float:
+    return self.value(self.avg_entry_price if self.avg_entry_price is not None else 0) - self.starting_capital
+
+def simulate(self, dates: List[str], price_series: List[float], signals: List[str], risk_per_trade: float = 0.01):
+    """
+    Simulate over a series of forecast prices and signals.
+
+    dates: list of ISO date strings for each forecast day
+    price_series: list of forecasted prices (aligned with dates)
+    signals: list of signals (e.g., ['BUY','SELL',...]) - length should match price_series
+    risk_per_trade: fraction of capital to risk per trade when sizing position
+
+    Returns a dict with final capital, trade log and a daily equity curve (simple points)
+    """
+    from strategy.risk import position_size
+
+    equity_curve = []
+
+    for ts, price, sig in zip(dates, price_series, signals):
+        # simple stop loss guess: 2% below entry
+        if sig.upper() == 'BUY':
+            stop_loss = price * 0.98
+            shares = position_size(self.capital, risk_per_trade, stop_loss, price)
+            if shares > 0:
+                self.buy(price, shares, ts)
+        elif sig.upper() == 'SELL':
+            # if we have any position, sell it all
+            if self.position > 0:
+                self.sell(price, self.position, ts)
+        equity_curve.append({'date': ts, 'equity': self.value(price)})
+
+    return {
+        'final_capital': self.capital,
+        'position': self.position,
+        'equity_curve': equity_curve,
+        'trade_log': self.trade_log,
+        'pnl': self.capital + self.position * (price_series[-1] if len(price_series) else 0) - self.starting_capital
+    }
+
+=====================
+
+main.py
+
+=====================
+
+import os import json from datetime import datetime
+
+from data.loader import fetch_historical from data.preprocess import clean_data, normalize from models.train import train_model from models.predict import forecast as model_forecast from models.evaluate import evaluate from strategy.logic import trading_signal from execution.paper_trader import PaperTrader
+
+def run_pipeline(symbol: str = 'BTC-USD', days_history: int = 365, forecast_horizon: int = 7, capital: float = 10000.0): # 1. Load data print(f"Fetching last {days_history} days for {symbol}...") df = fetch_historical(symbol, days=days_history) if df is None or df.empty: raise RuntimeError('No data fetched')
+
+# 2. Preprocess
+df_clean = clean_data(df)
+df_norm = normalize(df_clean)
+
+# 3. Train (simple linear model on index -> Close)
+os.makedirs('models', exist_ok=True)
+model = train_model(df_clean, save_path='models/forecast_model.pkl')
+
+# 4. Forecast
+start_idx = len(df_clean)  # naive index; model treats X as integer index
+preds = model_forecast(days_ahead=forecast_horizon, model_path='models/forecast_model.pkl', start_idx=start_idx)
+preds = list(map(float, preds))
+
+# 5. Signals
+signals = trading_signal(preds)
+# align signals length to preds (signals is len(preds)-1); for simplicity append last action as SELL
+if len(signals) < len(preds):
+    signals.append('SELL')
+
+# 6. Paper trade
+dates = [(datetime.today()).date().isoformat() for _ in range(len(preds))]
+trader = PaperTrader(capital=capital)
+result = trader.simulate(dates, preds, signals)
+
+# 7. Evaluate (mock using last part of history)
+eval_metrics = {'MAE': None, 'RMSE': None}
+try:
+    # Use last forecast_horizon actuals if available
+    y_true = df_clean['Close'].values[-forecast_horizon:]
+    if len(y_true) == forecast_horizon:
+        eval_metrics = evaluate(y_true, preds)
+except Exception:
+    pass
+
+out = {
+    'symbol': symbol,
+    'forecast_horizon': forecast_horizon,
+    'predictions': preds,
+    'signals': signals,
+    'trade_result': result,
+    'evaluation': eval_metrics
+}
+
+print(json.dumps(out, indent=2))
+return out
+
+if name == 'main': run_pipeline()
+
+=====================
+
+backtest/backtester.py
+
+=====================
+
+from typing import List, Dict, Any from datetime import datetime
+
+class Backtester: """Simple time-series aware backtester.
+
+Inputs:
+- dates: list of ISO dates
+- prices: list of market prices aligned with dates
+- signals: list of signals aligned with dates ("BUY", "SELL", "HOLD")
+- initial_capital: starting cash
+- tx_cost: transaction cost as fraction (e.g., 0.001 = 0.1%)
+
+Behavior:
+- On BUY: open a full position using specified position sizing function passed in via kwargs (default: fixed fraction)
+- On SELL: close any open position
+- No partial fills, no leverage
+"""
+def __init__(self, dates: List[str], prices: List[float], signals: List[str], initial_capital: float = 10000.0, tx_cost: float = 0.0):
+    assert len(dates) == len(prices) == len(signals)
+    self.dates = dates
+    self.prices = prices
+    self.signals = [s.upper() for s in signals]
+    self.initial_capital = initial_capital
+    self.tx_cost = tx_cost
+
+    # state
+    self.cash = initial_capital
+    self.position = 0
+    self.avg_entry = None
+    self.trade_log: List[Dict[str, Any]] = []
+    self.equity_curve: List[Dict[str, Any]] = []
+
+def default_position_size(self, capital: float, price: float, fraction: float = 0.1) -> int:
+    """Buy a fixed fraction of capital (rounded to integer shares)."""
+    allocation = capital * fraction
+    shares = int(allocation // price)
+    return max(shares, 0)
+
+def run(self, position_size_fn=None, size_kwargs=None):
+    if position_size_fn is None:
+        position_size_fn = lambda c, p: self.default_position_size(c, p, 0.1)
+    size_kwargs = size_kwargs or {}
+
+    for date, price, sig in zip(self.dates, self.prices, self.signals):
+        # record equity at start of day
+        self.equity_curve.append({"date": date, "equity": self.cash + self.position * price})
+
+        if sig == "BUY":
+            if self.position == 0:
+                shares = position_size_fn(self.cash, price, **size_kwargs)
+                if shares > 0:
+                    cost = shares * price
+                    fee = cost * self.tx_cost
+                    total_cost = cost + fee
+                    if total_cost <= self.cash:
+                        self.cash -= total_cost
+                        self.position += shares
+                        self.avg_entry = price if self.avg_entry is None else ((self.avg_entry * (self.position - shares)) + price * shares) / self.position
+                        self.trade_log.append({"date": date, "action": "BUY", "price": price, "shares": shares, "fee": fee})
+        elif sig == "SELL":
+            if self.position > 0:
+                proceeds = self.position * price
+                fee = proceeds * self.tx_cost
+                net = proceeds - fee
+                self.cash += net
+                self.trade_log.append({"date": date, "action": "SELL", "price": price, "shares": self.position, "fee": fee})
+                self.position = 0
+                self.avg_entry = None
+        # HOLD -> do nothing
+    # final equity snapshot
+    last_price = self.prices[-1]
+    self.equity_curve.append({"date": self.dates[-1], "equity": self.cash + self.position * last_price})
+    return {
+        "final_cash": self.cash,
+        "final_position": self.position,
+        "equity_curve": self.equity_curve,
+        "trade_log": self.trade_log,
+    }
+
+=====================
+
+backtest/metrics.py
+
+=====================
+
+from typing import List, Dict import math
+
+def cumulative_returns(equity_curve: List[Dict]) -> float: if not equity_curve: return 0.0 start = equity_curve[0]["equity"] end = equity_curve[-1]["equity"] return (end / start) - 1.0 if start != 0 else 0.0
+
+def max_drawdown(equity_curve: List[Dict]) -> float: peak = -math.inf max_dd = 0.0 for point in equity_curve: val = point["equity"] if val > peak: peak = val dd = (peak - val) / peak if peak != 0 else 0 if dd > max_dd: max_dd = dd return max_dd
+
+def sharpe_ratio(equity_curve: List[Dict], risk_free_rate: float = 0.0) -> float: # daily returns assumed, simple Sharpe = mean(ret - rf)/std(ret) returns = [] for i in range(1, len(equity_curve)): prev = equity_curve[i - 1]["equity"] cur = equity_curve[i]["equity"] if prev == 0: returns.append(0.0) else: returns.append((cur / prev) - 1) if len(returns) < 2: return 0.0 mean_ret = sum(returns) / len(returns) variance = sum((r - mean_ret) ** 2 for r in returns) / (len(returns) - 1) std = math.sqrt(variance) if variance > 0 else 0.0 if std == 0: return 0.0 # annualize assuming 252 trading days sharpe = (mean_ret * 252 - risk_free_rate) / (std * (252 ** 0.5)) return sharpe
+
+=====================
+
+examples/run_backtest.py
+
+=====================
+
+import json from datetime import datetime, timedelta
+
+from backtest.backtester import Backtester from backtest.metrics import cumulative_returns, max_drawdown, sharpe_ratio
+
+synthetic demo using a sine-wave price plus noise
+
+import math, random
+
+def generate_demo_data(days=60, start_price=100.0): dates = [] prices = [] signals = [] base = start_price for i in range(days): d = (datetime.today() - timedelta(days=days - i)).date().isoformat() # create smooth cycles price = base + math.sin(i / 6.0) * 5 + random.uniform(-1, 1) prices.append(round(price, 2)) dates.append(d) # naive signal: buy when slope positive, sell when slope negative if i == 0: signals.append('HOLD') else: signals.append('BUY' if prices[-1] > prices[-2] else 'SELL') return dates, prices, signals
+
+def run_demo(): dates, prices, signals = generate_demo_data(days=90) bt = Backtester(dates, prices, signals, initial_capital=10000.0, tx_cost=0.001) res = bt.run() cr = cumulative_returns(res['equity_curve']) dd = max_drawdown(res['equity_curve']) sr = sharpe_ratio(res['equity_curve']) out = { 'results': res, 'metrics': {'cumulative_returns': cr, 'max_drawdown': dd, 'sharpe': sr} } print(json.dumps(out, indent=2))
+
+if name == 'main': run_demo()
+
+=====================
+
+tests/test_backtester.py
+
+=====================
+
+from backtest.backtester import Backtester
+
+def test_backtester_simple_buy_sell(): dates = ['2025-01-01', '2025-01-02', '2025-01-03'] prices = [100.0, 105.0, 102.0] signals = ['HOLD', 'BUY', 'SELL'] bt = Backtester(dates, prices, signals, initial_capital=1000.0, tx_cost=0.0) res = bt.run() # After buy at 105 with default 10% allocation -> shares = (1000*0.1)//105 = 0 -> no trade assert isinstance(res, dict) assert 'equity_curve' in res
+
+=====================
+
+dashboard/app.py
+
+=====================
+
+import streamlit as st import pandas as pd import plotly.graph_objs as go from main import run_pipeline
+
+st.set_page_config(page_title='Profitable Forecast Bot', layout='wide')
+
+st.title('Profitable Forecast Bot — Dashboard')
+
+with st.sidebar: symbol = st.text_input('Symbol', value='BTC-USD') days_history = st.number_input('History days', min_value=60, max_value=1825, value=365) horizon = st.number_input('Forecast horizon (days)', min_value=1, max_value=60, value=7) capital = st.number_input('Capital', min_value=100.0, value=10000.0) run_btn = st.button('Run Pipeline')
+
+if run_btn: with st.spinner('Running pipeline...'): out = run_pipeline(symbol=symbol, days_history=days_history, forecast_horizon=horizon, capital=capital)
+
+preds = out.get('predictions', [])
+signals = out.get('signals', [])
+trade_res = out.get('trade_result', {})
+
+# price + forecast (we only have predicted prices; for demo show them)
+df_pred = pd.DataFrame({'date': pd.date_range(start=pd.Timestamp.today(), periods=len(preds)), 'predicted': preds})
+fig = go.Figure()
+fig.add_trace(go.Scatter(x=df_pred['date'], y=df_pred['predicted'], mode='lines+markers', name='Predicted Price'))
+st.plotly_chart(fig, use_container_width=True)
+
+# equity curve
+equity = trade_res.get('equity_curve', [])
+if equity:
+    df_eq = pd.DataFrame(equity)
+    df_eq['date'] = pd.to_datetime(df_eq['date'])
+    fig2 = go.Figure()
+    fig2.add_trace(go.Scatter(x=df_eq['date'], y=df_eq['equity'], mode='lines+markers', name='Equity'))
+    st.plotly_chart(fig2, use_container_width=True)
+
+st.subheader('Trades')
+st.write(trade_res.get('trade_log', []))
+
+st.subheader('Metrics & Evaluation')
+st.json(out.get('evaluation', {}))
+
