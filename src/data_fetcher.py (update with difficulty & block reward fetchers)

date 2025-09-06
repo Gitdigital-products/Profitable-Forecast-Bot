@@ -1,0 +1,47 @@
+import requests
+import pandas as pd
+
+COINGECKO_BASE = "https://api.coingecko.com/api/v3"
+BLOCKCHAIN_INFO = "https://blockchain.info/q"
+BLOCKCHAIR_API = "https://api.blockchair.com/bitcoin/stats"
+
+def get_price_history(coin_id: str, vs_currency: str = "usd", days: int = 90):
+    url = f"{COINGECKO_BASE}/coins/{coin_id}/market_chart"
+    params = {"vs_currency": vs_currency, "days": days}
+    r = requests.get(url, params=params, timeout=10)
+    r.raise_for_status()
+    data = r.json()
+    prices = data.get("prices", [])
+    df = pd.DataFrame(prices, columns=["timestamp", "price"])
+    df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
+    return df
+
+def get_current_price(coin_id: str, vs_currency: str = "usd"):
+    url = f"{COINGECKO_BASE}/simple/price"
+    params = {"ids": coin_id, "vs_currencies": vs_currency}
+    r = requests.get(url, params=params, timeout=8)
+    r.raise_for_status()
+    return r.json().get(coin_id, {}).get(vs_currency)
+
+# --- Bitcoin-specific data ---
+def get_bitcoin_difficulty():
+    """
+    Uses Blockchain.com API to get Bitcoin difficulty.
+    Docs: https://blockchain.info/q
+    """
+    url = f"{BLOCKCHAIN_INFO}/getdifficulty"
+    r = requests.get(url, timeout=8)
+    r.raise_for_status()
+    return float(r.text)
+
+def get_bitcoin_block_reward():
+    """
+    Uses Blockchair API to get Bitcoin block reward.
+    Docs: https://blockchair.com/api/docs
+    """
+    r = requests.get(BLOCKCHAIR_API, timeout=8)
+    r.raise_for_status()
+    data = r.json()
+    # reward in satoshis -> convert to BTC
+    reward_sats = data["data"]["block_reward"]
+    return reward_sats / 1e8
