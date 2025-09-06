@@ -1,0 +1,2 @@
+cp config.example.yml config.yml
+# edit config.yml with your hashrate, power, electricity_cost_usd_per_kwh, and coin id
