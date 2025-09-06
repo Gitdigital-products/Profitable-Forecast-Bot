@@ -1,0 +1,20 @@
+from src.data_fetcher import (
+    get_bitcoin_difficulty,
+    get_bitcoin_block_reward,
+    get_litecoin_difficulty,
+    get_litecoin_block_reward,
+    get_etc_difficulty,
+    get_etc_block_reward,
+)
+
+def test_btc_fetch():
+    assert get_bitcoin_difficulty() > 1e12
+    assert 0 < get_bitcoin_block_reward() < 10
+
+def test_ltc_fetch():
+    assert get_litecoin_difficulty() > 1e6
+    assert 0 < get_litecoin_block_reward() < 50
+
+def test_etc_fetch():
+    assert get_etc_difficulty() > 1e6
+    assert 0 < get_etc_block_reward() < 10
