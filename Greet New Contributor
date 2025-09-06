@@ -1,0 +1,19 @@
+// Check if the user is a first-time contributor
+        const { data: pullRequests } = await github.rest.pulls.list({
+          owner,
+          repo,
+          state: 'all',
+          creator: sender,
+        });
+
+        if (pullRequests.length === 1) {
+          await github.rest.issues.createComment({
+            owner,
+            repo,
+            issue_number,
+            body: `Hello @${sender}! 👋 Thanks for your first contribution to the **Profitable-Forecast-Bot** project! We really appreciate your effort.
+
+Please make sure to read our contributing guidelines to ensure your pull request can be merged smoothly. If you have any questions, feel free to ask here.
+Happy coding! ✨`
+});
+}
