@@ -1,0 +1,19 @@
+from fastapi import FastAPI, Query
+from src.forecast import run_forecast
+import yaml
+
+app = FastAPI(title="Profitable Forecast Bot")
+
+@app.get("/")
+def root():
+    return {"msg": "Profitable Forecast Bot API is live 🚀"}
+
+@app.get("/forecast")
+def forecast(
+    config_file: str = Query("config.yml", description="Path to config file"),
+    days: int = Query(7, ge=1, le=60, description="Forecast horizon (days)")
+):
+    with open(config_file, "r") as f:
+        config = yaml.safe_load(f)
+    results = run_forecast(config, days=days)
+    return {"coin": config.get("coin_id"), "forecast_days": days, "results": results}
