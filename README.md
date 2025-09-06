@@ -13,3 +13,4 @@ Profitability Forecast Bot – predicts mining returns using market trends and n
    ```bash
    git clone https://github.com/RickCreator87/Profitable-Forecast-Bot.git
    cd Profitable-Forecast-Bot
+- Auto-fetch: If `coin_id=bitcoin`, the bot now fetches network difficulty (Blockchain.com API) and block reward (Blockchair API) automatically. No need to hardcode values.
