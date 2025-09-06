@@ -1,0 +1,1 @@
+python -m src.forecast --config config.yml --days 14
