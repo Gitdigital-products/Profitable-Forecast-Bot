@@ -1,0 +1,2 @@
+# simulate GitHub Actions locally with pytest
+pytest --maxfail=1 --disable-warnings -v
