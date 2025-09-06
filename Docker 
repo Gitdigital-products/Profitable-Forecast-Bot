@@ -1,0 +1,2 @@
+docker build -t profitable-forecast-bot:latest .
+docker run --rm -v $(pwd)/config.yml:/app/config.yml profitable-forecast-bot:latest python -m src.forecast --config /app/config.yml --days 7
