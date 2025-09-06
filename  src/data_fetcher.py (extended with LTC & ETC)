@@ -1,0 +1,60 @@
+import requests
+import pandas as pd
+
+COINGECKO_BASE = "https://api.coingecko.com/api/v3"
+BLOCKCHAIN_INFO = "https://blockchain.info/q"
+BLOCKCHAIR_API = "https://api.blockchair.com"
+
+def get_price_history(coin_id: str, vs_currency: str = "usd", days: int = 90):
+    url = f"{COINGECKO_BASE}/coins/{coin_id}/market_chart"
+    params = {"vs_currency": vs_currency, "days": days}
+    r = requests.get(url, params=params, timeout=10)
+    r.raise_for_status()
+    data = r.json()
+    prices = data.get("prices", [])
+    df = pd.DataFrame(prices, columns=["timestamp", "price"])
+    df["timestamp"] = pd.to_datetime(df["timestamp"], unit="ms")
+    return df
+
+def get_current_price(coin_id: str, vs_currency: str = "usd"):
+    url = f"{COINGECKO_BASE}/simple/price"
+    params = {"ids": coin_id, "vs_currencies": vs_currency}
+    r = requests.get(url, params=params, timeout=8)
+    r.raise_for_status()
+    return r.json().get(coin_id, {}).get(vs_currency)
+
+# --- Bitcoin-specific ---
+def get_bitcoin_difficulty():
+    r = requests.get(f"{BLOCKCHAIN_INFO}/getdifficulty", timeout=8)
+    r.raise_for_status()
+    return float(r.text)
+
+def get_bitcoin_block_reward():
+    r = requests.get(f"{BLOCKCHAIR_API}/bitcoin/stats", timeout=8)
+    r.raise_for_status()
+    reward_sats = r.json()["data"]["block_reward"]
+    return reward_sats / 1e8
+
+# --- Litecoin-specific ---
+def get_litecoin_difficulty():
+    r = requests.get(f"{BLOCKCHAIR_API}/litecoin/stats", timeout=8)
+    r.raise_for_status()
+    return r.json()["data"]["difficulty"]
+
+def get_litecoin_block_reward():
+    r = requests.get(f"{BLOCKCHAIR_API}/litecoin/stats", timeout=8)
+    r.raise_for_status()
+    reward_sats = r.json()["data"]["block_reward"]
+    return reward_sats / 1e8
+
+# --- Ethereum Classic-specific ---
+def get_etc_difficulty():
+    r = requests.get(f"{BLOCKCHAIR_API}/ethereum-classic/stats", timeout=8)
+    r.raise_for_status()
+    return r.json()["data"]["difficulty"]
+
+def get_etc_block_reward():
+    r = requests.get(f"{BLOCKCHAIR_API}/ethereum-classic/stats", timeout=8)
+    r.raise_for_status()
+    reward_wei = r.json()["data"]["block_reward"]
+    return reward_wei / 1e18  # convert from wei to ETC
