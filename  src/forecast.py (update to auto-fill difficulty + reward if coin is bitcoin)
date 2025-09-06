@@ -1,0 +1,55 @@
+from src.data_fetcher import (
+    get_price_history,
+    get_current_price,
+    get_bitcoin_difficulty,
+    get_bitcoin_block_reward,
+)
+
+def run_forecast(config, days=7):
+    coin_id = config.get("coin_id", "bitcoin")
+    vs_currency = config.get("vs_currency", "usd")
+    history_days = config.get("history_days", 180)
+
+    print(f"Fetching {history_days} days of {coin_id} price history...")
+    price_df = get_price_history(coin_id, vs_currency=vs_currency, days=history_days)
+    df = prepare_prophet_df(price_df)
+
+    m = Prophet()
+    m.fit(df)
+
+    future = m.make_future_dataframe(periods=days)
+    forecast = m.predict(future)
+    forecasted = forecast[["ds", "yhat"]].tail(days)
+
+    # Mining params
+    hashrate = float(config.get("hashrate_hs", 0))
+    power_watts = float(config.get("power_watts", 0))
+    electricity = float(config.get("electricity_usd_per_kwh", 0.12))
+
+    # difficulty + block reward
+    difficulty = config.get("difficulty")
+    block_reward = config.get("block_reward")
+
+    if coin_id == "bitcoin":
+        if difficulty is None:
+            difficulty = get_bitcoin_difficulty()
+            print(f"Auto-fetched BTC difficulty: {difficulty}")
+        if not block_reward or block_reward == 0:
+            block_reward = get_bitcoin_block_reward()
+            print(f"Auto-fetched BTC block reward: {block_reward}")
+
+    if difficulty is None or block_reward is None:
+        raise RuntimeError("difficulty and block_reward must be provided or fetched")
+
+    results = []
+    for _, row in forecasted.iterrows():
+        price = float(row["yhat"])
+        coins_day = expected_coins_per_day(hashrate, block_reward, float(difficulty))
+        profit = usd_profit_per_day(coins_day, price, power_watts, electricity)
+        results.append({
+            "date": row["ds"].strftime("%Y-%m-%d"),
+            "price_usd": price,
+            "expected_coins_day": coins_day,
+            "expected_profit_usd": profit
+        })
+    return results
