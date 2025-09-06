@@ -1,0 +1,62 @@
+from src.data_fetcher import (
+    get_price_history,
+    get_current_price,
+    get_bitcoin_difficulty,
+    get_bitcoin_block_reward,
+    get_litecoin_difficulty,
+    get_litecoin_block_reward,
+    get_etc_difficulty,
+    get_etc_block_reward,
+)
+from src.mining_profitability import expected_coins_per_day, usd_profit_per_day
+
+def run_forecast(config, days=7):
+    coin_id = config.get("coin_id", "bitcoin")
+    vs_currency = config.get("vs_currency", "usd")
+    history_days = config.get("history_days", 180)
+
+    print(f"Fetching {history_days} days of {coin_id} price history...")
+    price_df = get_price_history(coin_id, vs_currency=vs_currency, days=history_days)
+    df = price_df.rename(columns={"timestamp": "ds", "price": "y"})[["ds", "y"]]
+
+    from prophet import Prophet
+    m = Prophet()
+    m.fit(df)
+
+    future = m.make_future_dataframe(periods=days)
+    forecast = m.predict(future)
+    forecasted = forecast[["ds", "yhat"]].tail(days)
+
+    hashrate = float(config.get("hashrate_hs", 0))
+    power_watts = float(config.get("power_watts", 0))
+    electricity = float(config.get("electricity_usd_per_kwh", 0.12))
+
+    difficulty = config.get("difficulty")
+    block_reward = config.get("block_reward")
+
+    # auto-fetch if blank
+    if coin_id == "bitcoin":
+        difficulty = difficulty or get_bitcoin_difficulty()
+        block_reward = block_reward or get_bitcoin_block_reward()
+    elif coin_id == "litecoin":
+        difficulty = difficulty or get_litecoin_difficulty()
+        block_reward = block_reward or get_litecoin_block_reward()
+    elif coin_id in ["ethereum-classic", "etc"]:
+        difficulty = difficulty or get_etc_difficulty()
+        block_reward = block_reward or get_etc_block_reward()
+
+    if difficulty is None or block_reward is None:
+        raise RuntimeError(f"Missing difficulty/block_reward for {coin_id}")
+
+    results = []
+    for _, row in forecasted.iterrows():
+        price = float(row["yhat"])
+        coins_day = expected_coins_per_day(hashrate, block_reward, float(difficulty))
+        profit = usd_profit_per_day(coins_day, price, power_watts, electricity)
+        results.append({
+            "date": row["ds"].strftime("%Y-%m-%d"),
+            "price_usd": price,
+            "expected_coins_day": coins_day,
+            "expected_profit_usd": profit
+        })
+    return results
