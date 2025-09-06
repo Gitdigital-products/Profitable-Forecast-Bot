@@ -1,0 +1,82 @@
+# scripts/run_tests.py
+
+import subprocess
+import sys
+import json
+import os
+from datetime import datetime
+from backtest.metrics import cumulative_returns, max_drawdown, sharpe_ratio, per_trade_stats
+from examples.run_backtest import run_demo
+from scripts.backtest_all import main as sweep_main
+
+REPORT_DIR = "test_reports"
+os.makedirs(REPORT_DIR, exist_ok=True)
+
+def run_pytest():
+    print("\n=== Running Pytest ===")
+    result = subprocess.run([sys.executable, "-m", "pytest", "--maxfail=1", "--disable-warnings", "-v"], capture_output=True, text=True)
+    passed = result.returncode == 0
+    print(result.stdout)
+    return {"passed": passed, "stdout": result.stdout, "returncode": result.returncode}
+
+def run_demo_backtest():
+    print("\n=== Running Demo Backtest ===")
+    demo_out = run_demo()
+    metrics = {
+        "cumulative_returns": cumulative_returns(demo_out['results']['equity_curve']),
+        "max_drawdown": max_drawdown(demo_out['results']['equity_curve']),
+        "sharpe": sharpe_ratio(demo_out['results']['equity_curve']),
+        "per_trade_stats": per_trade_stats(demo_out['results']['trade_log'])
+    }
+    print("Demo backtest metrics:", metrics)
+    return {"results": demo_out, "metrics": metrics}
+
+def run_sweep_test():
+    print("\n=== Running Multi-Symbol Sweep Test ===")
+    sys.argv = ["backtest_all.py", "--symbols", "BTC-USD", "ETH-USD", "--history", "90", "--horizon", "7", "--capital", "10000"]
+    sweep_main()
+    return {"info": "Sweep test completed"}
+
+def generate_reports(report_data):
+    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    json_path = os.path.join(REPORT_DIR, f"test_report_{timestamp}.json")
+    html_path = os.path.join(REPORT_DIR, f"test_report_{timestamp}.html")
+
+    # Save JSON
+    with open(json_path, "w") as f:
+        json.dump(report_data, f, indent=2)
+
+    # Generate simple HTML
+    html_content = "<html><head><title>ProfitSight Test Report</title></head><body>"
+    html_content += f"<h1>ProfitSight Test Report - {timestamp}</h1>"
+
+    html_content += "<h2>Unit Tests</h2>"
+    html_content += f"<pre>{report_data['pytest']['stdout']}</pre>"
+
+    html_content += "<h2>Demo Backtest Metrics</h2><pre>"
+    html_content += json.dumps(report_data['demo_backtest']['metrics'], indent=2)
+    html_content += "</pre>"
+
+    html_content += "<h2>Sweep Test</h2><pre>"
+    html_content += str(report_data['sweep_test'])
+    html_content += "</pre>"
+
+    html_content += "</body></html>"
+
+    with open(html_path, "w") as f:
+        f.write(html_content)
+
+    print(f"\nReports saved: {json_path}, {html_path}")
+
+if __name__ == "__main__":
+    report_data = {}
+    report_data['pytest'] = run_pytest()
+    report_data['demo_backtest'] = run_demo_backtest()
+    report_data['sweep_test'] = run_sweep_test()
+
+    generate_reports(report_data)
+    print("\n=== ProfitSight Test Runner Completed ===")
+    if report_data['pytest']['passed']:
+        print("All unit tests passed!")
+    else:
+        print("Some unit tests failed. Check report for details.")
