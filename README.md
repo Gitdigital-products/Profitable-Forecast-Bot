@@ -1,3 +1,19 @@
+# Profitable-Forecast-Bot / ProfitSight
+
+![ProfitSight CI](https://github.com/RickCreator87//actions/workflows/ci.yml/badge.svg)
+
+ProfitSight is the analytics & backtesting module of the Profitable-Forecast-Bot.  
+It provides advanced backtesting, per-trade metrics, forecast overlays, and automated test reports.
+
+---
+
+## Running ProfitSight Locally
+
+### 1. Install dependencies
+```bash
+pip install -r requirements.txt
+pip install streamlit plotly pandas pytest
+
 # Profitable-Forecast-Bot
 
 Profitability Forecast Bot – predicts mining returns using market trends and network stats.
