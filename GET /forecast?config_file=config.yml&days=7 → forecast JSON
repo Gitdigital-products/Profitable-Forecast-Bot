@@ -1,0 +1,11 @@
+---
+
+# ✅ What you have now
+- Auto-fetch difficulty + block rewards for **Bitcoin, Litecoin, Ethereum Classic**.  
+- CLI still works.  
+- FastAPI API (`/forecast`) returns JSON results.  
+- Docker runs API server out-of-the-box.  
+
+---
+
+Do you want me to **add a lightweight React (Next.js) dashboard** so you can visualize the forecasts (charts for price + profit) instead of just JSON? That’d be the natural next step after this API layer.
