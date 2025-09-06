@@ -1,0 +1,18 @@
+
+      # Read the metrics from the generated file and prepare the content for the Gist
+      # Example:
+      # metrics_content=$(cat metrics.json)
+      # echo "GIST_CONTENT<<EOF" >> $GITHUB_ENV
+      # echo "$metrics_content" >> $GITHUB_ENV
+      # echo "EOF" >> $GITHUB_ENV
+      # echo "GIST_FILENAME=metrics.json" >> $GITHUB_ENV
+
+  - name: Update Gist
+    uses: exelban/gh-action-gist@v1
+    with:
+      gist_id: ${{ secrets.GIST_ID }}
+      github_token: ${{ secrets.GIST_TOKEN }}
+      # Update the file name and content based on your output from the previous step
+      file_name: ${{ env.GIST_FILENAME }}
+      file_content: ${{ env.GIST_CONTENT }}
+
